@@ -91,7 +91,12 @@ def main():
             raise ValueError("Private build report does not match the APKs.")
         version = escape(str(item["version_name"])[:60])
         vcode = escape(str(item["version_code"])[:30])
+        certificates = item.get("signing_cert_sha256", [])
+        if not certificates or any(not re.fullmatch(r"[a-f0-9]{64}", x) for x in certificates):
+            raise ValueError("Invalid APK signing certificate fingerprint.")
+        print_hint = "، ".join(f"<code>{value[:12]}\u2026</code>" for value in certificates[:3])
         apps.append(f"• <b>{role}</b>  {version} ({vcode}) · {item['bytes'] / 1048576:.2f} MiB")
+        apps.append(f"  بصمة شهادة التوقيع: {print_hint}")
 
     def report(status):
         return "\n".join([
@@ -101,7 +106,7 @@ def main():
             f"<b>🌿 الفرع:</b> <code>{escape(meta['source_branch'])}</code>",
             f"<b>🔖 النسخة:</b> <code>{escape(meta['source_sha'])}</code>", "",
             "<b>📦 الحزم · DEBUG</b>", *apps,
-            "• ARM64 و x86_64 · لا تستبدل بها النسخة الرسمية الموقّعة.", "",
+            "• ARM64 و x86_64 · البصمات الكاملة في ملف التقرير. لا تستبدل بها النسخة الرسمية الموقّعة.", "",
             f"<b>🧪 اختبار Android 17:</b> {int(who['owner'])} للمالك و{int(who['receiver'])} للمستلم.",
             "<b>✅ التحقق:</b> الأصناف والتوقيع والمحاذاة وSHA-256 وخادم D1 التجريبي المحلي.", "",
             f"<b>📎 الناتج:</b> {len(OUTPUTS)} ملفات أصلية · {totals / 1048576:.2f} MiB، في الردود على هذه الرسالة.",

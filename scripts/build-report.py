@@ -10,6 +10,18 @@ import subprocess
 import sys
 
 
+def signing_certificates(aapt2, apk):
+    apksigner = Path(aapt2).with_name("apksigner")
+    output = subprocess.check_output(
+        [str(apksigner), "verify", "--print-certs", str(apk)], text=True, timeout=45
+    )
+    values = re.findall(r"^(?:Signer #\d+|V\d+(?:\.\d+)? Signer:) certificate SHA-256 digest:\s*([a-fA-F0-9:]+)\s*$", output, re.M)
+    normalized = [value.replace(":", "").lower() for value in values]
+    if not normalized or not all(re.fullmatch(r"[a-f0-9]{64}", value) for value in normalized):
+        raise ValueError("Invalid APK signing certificate fingerprint.")
+    return sorted(set(normalized))
+
+
 def make_report(directory, source_sha, started, owner_count, receiver_count, aapt2):
     if not re.fullmatch(r"[a-f0-9]{40}", source_sha):
         raise ValueError("invalid revision")
@@ -30,6 +42,7 @@ def make_report(directory, source_sha, started, owner_count, receiver_count, aap
                 "bytes": apk.stat().st_size, "sha256": hashlib.file_digest(source, "sha256").hexdigest(),
                 "package": fields["name"], "version_name": fields.get("versionName", ""),
                 "version_code": fields.get("versionCode", ""),
+                "signing_cert_sha256": signing_certificates(aapt2, apk),
             }
     ended = datetime.now(timezone.utc).replace(microsecond=0)
     return {
