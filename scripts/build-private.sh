@@ -9,7 +9,14 @@ started_utc=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 [[ "$SOURCE_SHA" =~ ^[a-f0-9]{40}$ ]] || exit 1
 mkdir -m 700 -- "$dist"
 work=$(mktemp -d "$runner_temp/crypto-build.XXXXXX")
-trap 'rm -rf -- "$work" "$src"; rm -f -- "$3"' EXIT
+cleanup() {
+    local status=$?
+    trap - EXIT
+    rm -rf -- "$work" "$src" >/dev/null 2>&1 || true
+    rm -f -- "$1" >/dev/null 2>&1 || true
+    exit "$status"
+}
+trap 'cleanup "$3"' EXIT
 export ANDROID_HOME="$work/android-sdk" ANDROID_SDK_ROOT="$work/android-sdk"
 export RUSTUP_TOOLCHAIN=1.100.1
 export GRADLE_USER_HOME="$work/gradle-home"
@@ -60,10 +67,10 @@ private_stage protocol bash -euo pipefail -c '
 '
 private_stage gradle-task-graph gradle --no-daemon -p android \
     :app:assembleDebug :app:assembleDebugAndroidTest :receiver:assembleDebug --dry-run
-private_stage wire-compatibility env GOTOOLCHAIN=local 'GOFLAGS=-buildvcs=false -mod=readonly' \
+private_stage wire-compatibility env GOTOOLCHAIN=local 'GOFLAGS=-buildvcs=false -mod=readonly -modcacherw' \
     GOPATH="$work/go-path" GOCACHE="$work/go-cache" CARGO_TARGET_DIR="$work/native-wire-target" \
     bash native/test-wire.sh
-rm -rf -- "$work/native-wire-target" "$work/go-cache" "$work/go-path"
+private_stage wire-cleanup rm -rf -- "$work/native-wire-target" "$work/go-cache" "$work/go-path"
 private_stage rust-engine bash scripts/build-android-engine.sh
 private_stage inference-engine bash scripts/build-android-ai.sh
 private_stage gradle gradle --no-daemon -p android \
