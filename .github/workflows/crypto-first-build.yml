@@ -1,0 +1,61 @@
+name: Crypto Android first build
+
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/crypto-first-build.yml']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: crypto-private-build
+  cancel-in-progress: false
+
+jobs:
+  android:
+    if: github.ref == 'refs/heads/main' && github.repository == 'Mostafameesr/Crypto_work' && github.event.head_commit.message == 'Run the first verified Crypto Android build'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 65
+    steps:
+      - name: Check out runner scripts only
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Check private Telegram destination
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: python3 scripts/telegram.py check
+      - name: Fetch the explicitly selected private source
+        env:
+          SOURCE_REPO: ${{ vars.CRYPTO_SOURCE_REPO }}
+          SOURCE_SHA: 83a4466bdb98092c827f7ee8b6eddc4fa4612110
+          SOURCE_TOKEN: ${{ secrets.CRYPTO_READ_TOKEN }}
+        run: bash scripts/fetch-private.sh "$RUNNER_TEMP/crypto-private"
+      - name: Set up Java
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Set up Node.js without uploading a cache
+        uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e
+        with:
+          node-version: '22.x'
+          package-manager-cache: false
+      - name: Set up Gradle without uploading a cache
+        uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c
+        with:
+          gradle-version: '9.6.0'
+          cache-disabled: true
+          add-job-summary: never
+          dependency-graph: disabled
+      - name: Build and verify both Android apps privately
+        env:
+          SOURCE_SHA: 83a4466bdb98092c827f7ee8b6eddc4fa4612110
+        run: bash scripts/build-private.sh "$RUNNER_TEMP/crypto-private" "$RUNNER_TEMP/crypto-delivery"
+      - name: Deliver verified outputs to the private Telegram chat
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: python3 scripts/telegram.py send "$RUNNER_TEMP/crypto-delivery"
