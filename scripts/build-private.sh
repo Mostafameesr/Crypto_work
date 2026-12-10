@@ -60,9 +60,10 @@ private_stage protocol bash -euo pipefail -c '
 '
 private_stage gradle-task-graph gradle --no-daemon -p android \
     :app:assembleDebug :app:assembleDebugAndroidTest :receiver:assembleDebug --dry-run
-private_stage native-v2-integrity cargo test --locked --manifest-path native/Cargo.toml \
-    --target-dir "$work/native-v2-target" --test compatibility crypto_v2_
-rm -rf -- "$work/native-v2-target"
+private_stage wire-compatibility env GOTOOLCHAIN=local 'GOFLAGS=-buildvcs=false -mod=readonly' \
+    GOPATH="$work/go-path" GOCACHE="$work/go-cache" CARGO_TARGET_DIR="$work/native-wire-target" \
+    bash native/test-wire.sh
+rm -rf -- "$work/native-wire-target" "$work/go-cache" "$work/go-path"
 private_stage rust-engine bash scripts/build-android-engine.sh
 private_stage inference-engine bash scripts/build-android-ai.sh
 private_stage gradle gradle --no-daemon -p android \
@@ -112,7 +113,7 @@ install -m 600 "$owner_test" "$dist/Crypto-Owner-tests.apk"
 install -m 600 "$receiver_test" "$dist/Crypto-Receiver-tests.apk"
 {
     printf 'Source commit: %s\nChannel: DEBUG preview only; never use to replace the owner-signed installation.\n' "$SOURCE_SHA"
-    printf 'PASS: local protocol and Worker fixture; Crypto v2 native integrity; lint; debug unit tests; APK IDs, signatures, and alignment.\n'
+    printf 'PASS: local protocol and Worker fixture; Crypto v2 integrity and Go/Rust wire compatibility; lint; debug unit tests; APK IDs, signatures, and alignment.\n'
     printf 'PASS: Android 17 emulator, including connected Receiver against isolated D1.\n'
     for role in owner receiver; do
         count=$(grep -Eo 'OK \([0-9]+ tests?\)' "$work/$role-emulator.log" | tail -n1)
