@@ -38,7 +38,7 @@ def make_report(directory, source_sha, started, owner_count, receiver_count, aap
         "duration_seconds": max(0, int((ended - datetime.fromisoformat(started)).total_seconds())),
         "run_id": int(run_id), "run_attempt": int(attempt),
         "emulator": "Android 17 / x86_64", "apk_abis": ["arm64-v8a", "x86_64"],
-        "checks": ["Rust protocol", "isolated Worker/D1", "Android lint", "debug unit tests",
+        "checks": ["Rust protocol", "isolated Worker/D1", "Crypto v2 native integrity", "Android lint", "debug unit tests",
                    "APK IDs, signatures and alignment", "Android instrumentation"],
         "android_tests": {"owner": int(owner_count), "receiver": int(receiver_count)},
         "apks": inventory,
