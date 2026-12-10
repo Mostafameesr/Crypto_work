@@ -1,0 +1,80 @@
+name: Crypto Android retry build
+
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/crypto-retry-build.yml']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: crypto-private-build
+  cancel-in-progress: false
+
+jobs:
+  android:
+    if: github.ref == 'refs/heads/main' && github.repository == 'Mostafameesr/Crypto_work' && github.event.head_commit.message == 'Retry the verified Crypto Android build'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 65
+    steps:
+      - name: Check out runner scripts only
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Check private Telegram destination
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: python3 scripts/telegram.py check
+      - name: Fetch the explicitly selected private source
+        env:
+          SOURCE_REPO: ${{ vars.CRYPTO_SOURCE_REPO }}
+          SOURCE_SHA: 83a4466bdb98092c827f7ee8b6eddc4fa4612110
+          SOURCE_TOKEN: ${{ secrets.CRYPTO_READ_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [[ ! "$SOURCE_TOKEN" =~ ^github_pat_[A-Za-z0-9_]+$ ]]; then
+            echo '::error::CRYPTO_READ_TOKEN must be a fine-grained GitHub token. It was not sent to GitHub.'
+            exit 1
+          fi
+          if [[ "$SOURCE_REPO" != 'Mostafameesr/Crypto' ]]; then
+            echo '::error::CRYPTO_SOURCE_REPO must point to the agreed private repository.'
+            exit 1
+          fi
+          if ! bash scripts/fetch-private.sh "$RUNNER_TEMP/crypto-private"; then
+            api=https://api.github.com/repos/Mostafameesr/Crypto
+            for endpoint in "$api" "$api/git/ref/heads/feature/crypto-receiver"; do
+              code=$(curl --proto '=https' --connect-timeout 10 --max-time 20 --silent \
+                --header "Authorization: Bearer $SOURCE_TOKEN" \
+                --header 'Accept: application/vnd.github+json' --output /dev/null --write-out '%{http_code}' "$endpoint") || true
+              printf 'Source access check: HTTP %s\n' "$code"
+            done
+            exit 1
+          fi
+      - name: Set up Java
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Set up Node.js without uploading a cache
+        uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e
+        with:
+          node-version: '22.x'
+          package-manager-cache: false
+      - name: Set up Gradle without uploading a cache
+        uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c
+        with:
+          gradle-version: '9.6.0'
+          cache-disabled: true
+          add-job-summary: never
+          dependency-graph: disabled
+      - name: Build and verify both Android apps privately
+        env:
+          SOURCE_SHA: 83a4466bdb98092c827f7ee8b6eddc4fa4612110
+        run: bash scripts/build-private.sh "$RUNNER_TEMP/crypto-private" "$RUNNER_TEMP/crypto-delivery"
+      - name: Deliver verified outputs to the private Telegram chat
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: python3 scripts/telegram.py send "$RUNNER_TEMP/crypto-delivery"
