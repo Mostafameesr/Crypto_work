@@ -1,11 +1,14 @@
 name: Crypto Android private build
 
 on:
+  push:
+    branches: [main]
+    paths: ['.github/crypto-build.request']
   workflow_dispatch:
     inputs:
       source_sha:
-        description: Reviewed 40-character SHA at the private feature branch tip
-        required: true
+        description: Optional exact SHA; leave blank to pin the private feature branch tip
+        required: false
         type: string
 
 permissions:
@@ -17,7 +20,10 @@ concurrency:
 
 jobs:
   android:
-    if: github.ref == 'refs/heads/main' && github.repository == 'Mostafameesr/Crypto_work'
+    if: >-
+      github.ref == 'refs/heads/main' && github.repository == 'Mostafameesr/Crypto_work' &&
+      (github.event_name == 'workflow_dispatch' ||
+       (github.event_name == 'push' && github.event.head_commit.message == 'Request verified Crypto Android build'))
     runs-on: ubuntu-26.04
     timeout-minutes: 65
     steps:
@@ -33,9 +39,9 @@ jobs:
       - name: Fetch the explicitly selected private source
         env:
           SOURCE_REPO: ${{ vars.CRYPTO_SOURCE_REPO }}
-          SOURCE_SHA: ${{ inputs.source_sha }}
+          REQUESTED_SOURCE: ${{ inputs.source_sha }}
           SOURCE_TOKEN: ${{ secrets.CRYPTO_READ_TOKEN }}
-        run: bash scripts/fetch-private.sh "$RUNNER_TEMP/crypto-private"
+        run: SOURCE_SHA="$REQUESTED_SOURCE" bash scripts/fetch-private.sh "$RUNNER_TEMP/crypto-private" "$RUNNER_TEMP/crypto-pinned-sha"
       - name: Set up Java
         uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
         with:
@@ -54,9 +60,9 @@ jobs:
           add-job-summary: never
           dependency-graph: disabled
       - name: Build and verify both Android apps privately
-        env:
-          SOURCE_SHA: ${{ inputs.source_sha }}
-        run: bash scripts/build-private.sh "$RUNNER_TEMP/crypto-private" "$RUNNER_TEMP/crypto-delivery"
+        run: >-
+          bash scripts/build-private.sh "$RUNNER_TEMP/crypto-private" "$RUNNER_TEMP/crypto-delivery"
+          "$RUNNER_TEMP/crypto-pinned-sha" "$GITHUB_WORKSPACE/scripts/build-report.py"
       - name: Deliver verified outputs to the private Telegram chat
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}

@@ -2,10 +2,12 @@
 set -euo pipefail
 umask 077
 destination=$1
-[[ "$SOURCE_REPO" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] || { echo "::error::Set CRYPTO_SOURCE_REPO to the private owner/repo."; exit 1; }
-[[ "$SOURCE_SHA" =~ ^[a-f0-9]{40}$ ]] || { echo "::error::Enter an exact lowercase Git SHA."; exit 1; }
-[[ "$SOURCE_TOKEN" =~ ^[A-Za-z0-9_]+$ ]] || { echo "::error::Set CRYPTO_READ_TOKEN to a narrowly scoped read token."; exit 1; }
-[[ ! -e "$destination" ]] || exit 1
+pin_file=$2
+requested=${SOURCE_SHA:-}
+[[ "$SOURCE_REPO" == "Mostafameesr/Crypto" ]] || { echo "::error::Set CRYPTO_SOURCE_REPO to the private owner/repo."; exit 1; }
+[[ -z "$requested" || "$requested" =~ ^[a-f0-9]{40}$ ]] || { echo "::error::Enter an exact lowercase Git SHA."; exit 1; }
+[[ "$SOURCE_TOKEN" =~ ^github_pat_[A-Za-z0-9_]+$ ]] || { echo "::error::Set CRYPTO_READ_TOKEN to a narrowly scoped read token."; exit 1; }
+[[ ! -e "$destination" && ! -e "$pin_file" ]] || exit 1
 scratch=$(mktemp -d)
 trap 'rm -rf -- "$scratch"' EXIT
 api=https://api.github.com/repos/$SOURCE_REPO
@@ -19,8 +21,9 @@ if ! fetch "$api" "$scratch/repo.json" || ! fetch "$api/git/ref/heads/feature/cr
     echo "::error::The private source or branch could not be read. Check the repository and read-only token."
     exit 1
 fi
+SOURCE_SHA=$(jq -er '.object.sha' "$scratch/ref.json")
 if ! jq -e '.private == true' "$scratch/repo.json" >/dev/null ||
-   [[ "$(jq -er '.object.sha' "$scratch/ref.json")" != "$SOURCE_SHA" ]]; then
+   [[ ! "$SOURCE_SHA" =~ ^[a-f0-9]{40}$ || ( -n "$requested" && "$requested" != "$SOURCE_SHA" ) ]]; then
     echo "::error::The requested SHA is not the current tip of the configured private feature branch."
     exit 1
 fi
@@ -45,4 +48,5 @@ then
     echo "::error::Could not extract the pinned private snapshot."
     exit 1
 fi
+printf '%s\n' "$SOURCE_SHA" > "$pin_file"
 echo "Pinned private source fetched."

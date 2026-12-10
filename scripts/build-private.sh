@@ -4,10 +4,12 @@ umask 077
 src=$1
 dist=$2
 runner_temp=${RUNNER_TEMP:?}
+IFS= read -r SOURCE_SHA < "$3"
+started_utc=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 [[ "$SOURCE_SHA" =~ ^[a-f0-9]{40}$ ]] || exit 1
 mkdir -m 700 -- "$dist"
 work=$(mktemp -d "$runner_temp/crypto-build.XXXXXX")
-trap 'rm -rf -- "$work" "$src"' EXIT
+trap 'rm -rf -- "$work" "$src"; rm -f -- "$3"' EXIT
 export ANDROID_HOME="$work/android-sdk" ANDROID_SDK_ROOT="$work/android-sdk"
 export RUSTUP_TOOLCHAIN=1.100.1
 export GRADLE_USER_HOME="$work/gradle-home"
@@ -114,5 +116,11 @@ install -m 600 "$receiver_test" "$dist/Crypto-Receiver-tests.apk"
         printf '%s: %s\n' "$role" "$count"
     done
 } >"$dist/TEST-RESULTS.txt"
-(cd "$dist" && sha256sum ./*.apk TEST-RESULTS.txt > SHA256SUMS && sha256sum --check --status SHA256SUMS)
+owner_count=$(grep -Eo 'OK \([0-9]+ tests?\)' "$work/owner-emulator.log" | tail -n1 | grep -Eo '[0-9]+')
+receiver_count=$(grep -Eo 'OK \([0-9]+ tests?\)' "$work/receiver-emulator.log" | tail -n1 | grep -Eo '[0-9]+')
+python3 "$4" "$dist" "$SOURCE_SHA" "$started_utc" "$owner_count" "$receiver_count" "$bt/aapt2" >/dev/null 2>&1 || {
+    echo "::error::Could not create the private build report."
+    exit 1
+}
+(cd "$dist" && sha256sum ./*.apk TEST-RESULTS.txt BUILD-DETAILS.json > SHA256SUMS && sha256sum --check --status SHA256SUMS)
 echo "Private build and all verification stages passed."

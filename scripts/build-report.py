@@ -1,0 +1,52 @@
+#!/usr/bin/env python3
+"""Generate private release metadata; never publish stdout or runner logs."""
+from datetime import datetime, timezone
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+
+
+def make_report(directory, source_sha, started, owner_count, receiver_count, aapt2):
+    if not re.fullmatch(r"[a-f0-9]{40}", source_sha):
+        raise ValueError("invalid revision")
+    run_id, attempt = (os.environ[key] for key in ("GITHUB_RUN_ID", "GITHUB_RUN_ATTEMPT"))
+    if not run_id.isdigit() or not attempt.isdigit():
+        raise ValueError("invalid run ID")
+    filenames = (
+        "Crypto-Owner-debug.apk", "Crypto-Receiver-debug.apk",
+        "Crypto-Owner-tests.apk", "Crypto-Receiver-tests.apk",
+    )
+    inventory = {}
+    for filename in filenames:
+        apk = directory / filename
+        out = subprocess.check_output([aapt2, "dump", "badging", str(apk)], text=True, timeout=25)
+        fields = dict(re.findall(r"(\w+)='([^']*)'", next(x for x in out.splitlines() if x.startswith("package:"))))
+        with apk.open("rb") as source:
+            inventory[filename] = {
+                "bytes": apk.stat().st_size, "sha256": hashlib.file_digest(source, "sha256").hexdigest(),
+                "package": fields["name"], "version_name": fields.get("versionName", ""),
+                "version_code": fields.get("versionCode", ""),
+            }
+    ended = datetime.now(timezone.utc).replace(microsecond=0)
+    return {
+        "schema": 1, "channel": "debug", "source_branch": "feature/crypto-receiver",
+        "source_sha": source_sha, "started_utc": started, "ended_utc": ended.isoformat(),
+        "duration_seconds": max(0, int((ended - datetime.fromisoformat(started)).total_seconds())),
+        "run_id": int(run_id), "run_attempt": int(attempt),
+        "emulator": "Android 17 / x86_64", "apk_abis": ["arm64-v8a", "x86_64"],
+        "checks": ["Rust protocol", "isolated Worker/D1", "Android lint", "debug unit tests",
+                   "APK IDs, signatures and alignment", "Android instrumentation"],
+        "android_tests": {"owner": int(owner_count), "receiver": int(receiver_count)},
+        "apks": inventory,
+    }
+
+
+if __name__ == "__main__":
+    dest = Path(sys.argv[1])
+    (dest / "BUILD-DETAILS.json").write_text(
+        json.dumps(make_report(dest, *sys.argv[2:]), indent=2) + "\n", encoding="utf-8"
+    )
