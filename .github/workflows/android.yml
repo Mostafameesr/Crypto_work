@@ -18,7 +18,7 @@ concurrency:
 jobs:
   android:
     if: github.ref == 'refs/heads/main' && github.repository == 'Mostafameesr/Crypto_work'
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 65
     steps:
       - name: Check out runner scripts only

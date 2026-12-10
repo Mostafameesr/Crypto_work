@@ -10,6 +10,8 @@ work=$(mktemp -d "$runner_temp/crypto-build.XXXXXX")
 trap 'rm -rf -- "$work" "$src"' EXIT
 export ANDROID_HOME="$work/android-sdk" ANDROID_SDK_ROOT="$work/android-sdk"
 export RUSTUP_TOOLCHAIN=1.100.1
+export GRADLE_USER_HOME="$work/gradle-home"
+mkdir -m 700 -- "$GRADLE_USER_HOME"
 cd "$src"
 
 # Never pass GitHub workflow control files, checkout credentials, or delivery secrets
@@ -20,8 +22,24 @@ private_stage() {
     echo "Running: $label"
     if ! env -i PATH="$PATH" HOME="$HOME" USER="$USER" JAVA_HOME="$JAVA_HOME" \
         RUNNER_TEMP="$runner_temp" ANDROID_HOME="$ANDROID_HOME" ANDROID_SDK_ROOT="$ANDROID_SDK_ROOT" \
-        RUSTUP_TOOLCHAIN="$RUSTUP_TOOLCHAIN" CI=true \
+        GRADLE_USER_HOME="$GRADLE_USER_HOME" RUSTUP_TOOLCHAIN="$RUSTUP_TOOLCHAIN" CI=true \
         "$@" >"$work/$label.log" 2>&1; then
+        # Classify only fixed public labels; do not print any private log lines.
+        if [[ "$label" == gradle* ]]; then
+            if grep -Eqi 'Task .* not found in project|Cannot locate tasks' "$work/$label.log"; then
+                echo "::notice::Gradle diagnostic: task unavailable."
+            elif grep -Eqi 'Could not resolve|Could not find .*\.|was not found in any of the following sources' "$work/$label.log"; then
+                echo "::notice::Gradle diagnostic: dependency or plugin resolution."
+            elif grep -Eqi 'SDK location not found|Failed to find target|Android SDK Build-Tools' "$work/$label.log"; then
+                echo "::notice::Gradle diagnostic: Android SDK setup."
+            elif grep -Eqi 'No space left on device|Java heap space|daemon disappeared' "$work/$label.log"; then
+                echo "::notice::Gradle diagnostic: runner resources or daemon termination."
+            elif grep -Eqi 'detected fatal errors|Lint found|There were failing tests' "$work/$label.log"; then
+                echo "::notice::Gradle diagnostic: lint or unit-test failures."
+            else
+                echo "::notice::Gradle diagnostic: uncategorized configuration or compilation error."
+            fi
+        fi
         echo "::error::Private build stage failed: $label. Raw diagnostics were not exposed in this public run."
         exit 1
     fi
@@ -38,11 +56,14 @@ private_stage protocol bash -euo pipefail -c '
   npm ci --ignore-scripts
   node integration.mjs
 '
+private_stage gradle-task-graph gradle --no-daemon -p android \
+    :app:assembleDebug :app:assembleDebugAndroidTest :receiver:assembleDebug --dry-run
 private_stage rust-engine bash scripts/build-android-engine.sh
 private_stage inference-engine bash scripts/build-android-ai.sh
 private_stage gradle gradle --no-daemon -p android \
     :app:lintDebug :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest \
-    :receiver:lintDebug :receiver:testDebugUnitTest :receiver:assembleDebug :receiver:assembleDebugAndroidTest
+    :receiver:lintDebug :receiver:assembleDebug :receiver:assembleDebugAndroidTest
+private_stage gradle-receiver-unit gradle --no-daemon -p android :receiver:testDebugUnitTest
 
 owner=android/app/build/outputs/apk/debug/app-debug.apk
 receiver=android/receiver/build/outputs/apk/debug/receiver-debug.apk
