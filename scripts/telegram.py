@@ -12,9 +12,7 @@ import sys
 from tempfile import TemporaryDirectory
 from zoneinfo import ZoneInfo
 
-OUTPUTS = (
-    "Crypto-Owner-debug.apk", "Crypto-Receiver-debug.apk",
-    "Crypto-Owner-tests.apk", "Crypto-Receiver-tests.apk",
+REPORTS = (
     "TEST-RESULTS.txt", "BUILD-DETAILS.json", "SHA256SUMS",
 )
 CHUNK = 45 * 1024 * 1024
@@ -54,6 +52,11 @@ def main():
         raise ValueError("Use telegram.py check or telegram.py send DIRECTORY.")
 
     directory = Path(sys.argv[2])
+    optimized = (directory / "Crypto-Public-preview.apk").is_file()
+    channel = "preview" if optimized else "debug"
+    roles = ("المالك", "المستلم", "العامة") if optimized else ("المالك", "المستلم")
+    names = ("Owner", "Receiver", "Public") if optimized else ("Owner", "Receiver")
+    OUTPUTS = tuple(f"Crypto-{role}-{channel}.apk" for role in names) + REPORTS
     for name in OUTPUTS:
         p = directory / name
         if p.is_symlink() or not p.is_file() or p.stat().st_size == 0:
@@ -73,7 +76,7 @@ def main():
             if hashlib.file_digest(data, "sha256").hexdigest() != expected:
                 raise ValueError("Build checksum verification failed.")
     meta = json.loads((directory / "BUILD-DETAILS.json").read_text(encoding="utf-8"))
-    if meta.get("schema") != 1 or meta.get("channel") != "debug":
+    if meta.get("schema") != 1 or meta.get("channel") != channel:
         raise ValueError("Invalid private build report.")
     label = f"#{int(meta['run_id'])} · محاولة {int(meta['run_attempt'])}"
     link = f"https://github.com/Mostafameesr/Crypto_work/actions/runs/{int(meta['run_id'])}"
@@ -85,7 +88,7 @@ def main():
     elapsed = int(meta["duration_seconds"])
     totals = sum((directory / name).stat().st_size for name in OUTPUTS)
     apps = []
-    for role, name in (("المالك", OUTPUTS[0]), ("المستلم", OUTPUTS[1])):
+    for role, name in zip(roles, OUTPUTS):
         item = meta["apks"][name]
         if item["sha256"] != inventory[name] or item["bytes"] != (directory / name).stat().st_size:
             raise ValueError("Private build report does not match the APKs.")
@@ -105,7 +108,8 @@ def main():
             f"<b>⏱ مدة البناء:</b> {elapsed // 60} د {elapsed % 60} ث",
             f"<b>🌿 الفرع:</b> <code>{escape(meta['source_branch'])}</code>",
             f"<b>🔖 النسخة:</b> <code>{escape(meta['source_sha'])}</code>", "",
-            "<b>📦 الحزم · DEBUG</b>", *apps,
+            f"<b>📦 الحزم · {channel.upper()}</b>", *apps,
+            "المالك والعامة لهما نفس الحزمة وتوقيعان مختلفان. لا تحذف نسخة المالك. لا تُفعّل خادم الإنتاج على نسخة اختبار مؤقتة." if optimized else "",
             "• ARM64 و x86_64 · البصمات الكاملة في ملف التقرير. لا تستبدل بها النسخة الرسمية الموقّعة.", "",
             f"<b>🧪 اختبار Android 17:</b> {int(who['owner'])} للمالك و{int(who['receiver'])} للمستلم.",
             "<b>✅ التحقق:</b> الأصناف والتوقيع والمحاذاة وSHA-256 وخادم D1 التجريبي المحلي.", "",

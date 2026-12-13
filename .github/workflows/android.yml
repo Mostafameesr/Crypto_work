@@ -72,7 +72,9 @@ jobs:
           cache-disabled: true
           add-job-summary: never
           dependency-graph: disabled
-      - name: Build and verify both Android apps privately
+      - name: Build and verify Android editions privately
+        env:
+          SOURCE_BRANCH: ${{ inputs.source_branch || 'main' }}
         run: >-
           bash scripts/build-private.sh "$RUNNER_TEMP/crypto-private" "$RUNNER_TEMP/crypto-delivery"
           "$RUNNER_TEMP/crypto-pinned-sha" "$GITHUB_WORKSPACE/scripts/build-report.py"

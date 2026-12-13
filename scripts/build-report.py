@@ -28,9 +28,9 @@ def make_report(directory, source_sha, started, owner_count, receiver_count, aap
     run_id, attempt = (os.environ[key] for key in ("GITHUB_RUN_ID", "GITHUB_RUN_ATTEMPT"))
     if not run_id.isdigit() or not attempt.isdigit():
         raise ValueError("invalid run ID")
-    filenames = (
+    optimized = (directory / "Crypto-Public-preview.apk").is_file()
+    filenames = ("Crypto-Owner-preview.apk", "Crypto-Receiver-preview.apk", "Crypto-Public-preview.apk") if optimized else (
         "Crypto-Owner-debug.apk", "Crypto-Receiver-debug.apk",
-        "Crypto-Owner-tests.apk", "Crypto-Receiver-tests.apk",
     )
     inventory = {}
     for filename in filenames:
@@ -46,7 +46,7 @@ def make_report(directory, source_sha, started, owner_count, receiver_count, aap
             }
     ended = datetime.now(timezone.utc).replace(microsecond=0)
     return {
-        "schema": 1, "channel": "debug", "source_branch": "feature/crypto-receiver",
+        "schema": 1, "channel": "preview" if optimized else "debug", "source_branch": os.environ.get("SOURCE_BRANCH", "main"),
         "source_sha": source_sha, "started_utc": started, "ended_utc": ended.isoformat(),
         "duration_seconds": max(0, int((ended - datetime.fromisoformat(started)).total_seconds())),
         "run_id": int(run_id), "run_attempt": int(attempt),

@@ -58,6 +58,7 @@ private_stage rust-toolchain env -u RUSTUP_TOOLCHAIN rustup toolchain install 1.
 private_stage android-sdk bash scripts/provision-android-sdk.sh "$ANDROID_HOME"
 private_stage apk-preflight python3 scripts/test-crypto-pilot.py
 private_stage protocol bash -euo pipefail -c '
+  python3 scripts/check-locales.py
   cargo fmt --manifest-path native/Cargo.toml --check
   cargo test --manifest-path controlled/core/Cargo.toml --release --locked
   cargo test --manifest-path native/Cargo.toml --release --locked --lib
@@ -65,6 +66,7 @@ private_stage protocol bash -euo pipefail -c '
   cd controlled/relay
   npm ci --ignore-scripts
   node integration.mjs
+  if test -f ../../scripts/package-previews.sh; then TEST_ACTIVATION=1 node integration.mjs; fi
 '
 private_stage gradle-task-graph gradle --no-daemon -p android \
     :app:assembleDebug :app:assembleDebugAndroidTest :receiver:assembleDebug --dry-run
@@ -111,6 +113,15 @@ private_stage receiver-release-alignment "$bt/zipalign" -c -P 16 4 "$receiver_re
 private_stage receiver-release-jni python3 scripts/verify-receiver-native.py "$receiver_release" \
     "$ANDROID_HOME/ndk/28.2.13676358/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-nm"
 
+if [[ -f scripts/package-previews.sh ]]; then
+    private_stage gradle-owner-release gradle --no-daemon -p android :app:assembleRelease
+    private_stage gradle-public-release gradle --no-daemon -p android -PcryptoPublic=true :app:assembleRelease
+    private_stage preview-packages bash scripts/package-previews.sh "$dist"
+elif [[ "${SOURCE_BRANCH:-main}" == main ]]; then
+    echo "::error::Private source has no three-edition packaging script."
+    exit 1
+fi
+
 rm -rf -- "$ANDROID_HOME/ndk/28.2.13676358" android/.chat-build native/target controlled/core/target
 private_stage emulator-accelerator bash -ec 'test -c /dev/kvm; sudo chmod a+rw /dev/kvm'
 private_stage owner-emulator bash scripts/android-launch-smoke.sh "$owner" android17 \
@@ -120,12 +131,15 @@ private_stage receiver-emulator env CRYPTO_TEST_LOCAL_RELAY=1 bash scripts/andro
     com.mostafameesr.crypto.receiver com.mostafameesr.crypto.ReceiverActivity "$receiver_test" \
     com.mostafameesr.crypto.receiver.test/androidx.test.runner.AndroidJUnitRunner
 
-install -m 600 "$owner" "$dist/Crypto-Owner-debug.apk"
-install -m 600 "$receiver" "$dist/Crypto-Receiver-debug.apk"
-install -m 600 "$owner_test" "$dist/Crypto-Owner-tests.apk"
-install -m 600 "$receiver_test" "$dist/Crypto-Receiver-tests.apk"
+if [[ -f scripts/package-previews.sh ]]; then
+    channel="Optimized previews. Disposable test certificates. Owner and Public share one package ID. Never uninstall a real Owner to try a preview."
+else
+    install -m 600 "$owner" "$dist/Crypto-Owner-debug.apk"
+    install -m 600 "$receiver" "$dist/Crypto-Receiver-debug.apk"
+    channel="Legacy debug previews. Never replace a production installation."
+fi
 {
-    printf 'Source commit: %s\nChannel: DEBUG preview only; never use to replace the owner-signed installation.\n' "$SOURCE_SHA"
+    printf 'Source commit: %s\nChannel: %s\n' "$SOURCE_SHA" "$channel"
     printf 'PASS: local protocol and Worker fixture; Crypto v2 integrity and Go/Rust wire compatibility; lint; debug unit tests; APK IDs, signatures, and alignment.\n'
     printf 'PASS: Receiver Release alignment and recipient-only JNI exports on ARM64 and x86_64.\n'
     printf 'PASS: Android 17 emulator, including connected Receiver against isolated D1.\n'
