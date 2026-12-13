@@ -71,6 +71,31 @@ private_stage() {
                 echo "::notice::Gradle diagnostic: uncategorized configuration or compilation error."
             fi
         fi
+        if [[ "$label" == *-emulator ]]; then
+            # Only fixed categories and numeric test locations may leave the job.
+            python3 - "$work/$label.log" <<'PY'
+import re, sys
+from pathlib import Path
+s = Path(sys.argv[1]).read_text(errors="replace")
+checks = [
+    ("system image download", "curl: |FAILED open or read"),
+    ("app crash", "FATAL EXCEPTION|Fatal signal|Process crashed"),
+    ("device startup", "device offline|emulator: ERROR|Failed to start"),
+    ("APK installation", "failed to install|INSTALL_FAILED"),
+    ("activity launch", "Unexpected resumed activity"),
+    ("instrumentation", "INSTRUMENTATION_|FAILURES!!!"),
+    ("UI hierarchy", "absent from screen|uiautomator|Traceback"),
+    ("test timeout", "TimeoutExpired|timed out"),
+]
+for name, pattern in checks:
+    if re.search(pattern, s):
+        print("::notice::Emulator diagnostic: " + name)
+for match in re.finditer(r'android-appearance-smoke[.]py", line ([0-9]{1,4}), in <module>', s):
+    print("::notice::Appearance test step " + str(int(match[1])))
+for match in set(re.findall(r'at [a-zA-Z0-9_.$]+Test[.][^ (]+[(][A-Za-z0-9]+Test[.](?:java|kt):([0-9]{1,4})[)]', s)):
+    print("::notice::Android test assertion line " + str(int(match)))
+PY
+        fi
         echo "::error::Private build stage failed: $label. Raw diagnostics were not exposed in this public run."
         exit 1
     done
