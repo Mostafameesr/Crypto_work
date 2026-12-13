@@ -21,6 +21,8 @@ export ANDROID_HOME="$work/android-sdk" ANDROID_SDK_ROOT="$work/android-sdk"
 export RUSTUP_TOOLCHAIN=1.100.1
 export GRADLE_USER_HOME="$work/gradle-home"
 mkdir -m 700 -- "$GRADLE_USER_HOME"
+printf '%s\n' 'systemProp.org.gradle.internal.http.connectionTimeout=60000' \
+    'systemProp.org.gradle.internal.http.socketTimeout=120000' 'org.gradle.workers.max=3' > "$GRADLE_USER_HOME/gradle.properties"
 cd "$src"
 
 # Never pass GitHub workflow control files, checkout credentials, or delivery secrets
@@ -29,10 +31,30 @@ private_stage() {
     local label=$1
     shift
     echo "Running: $label"
-    if ! env -i PATH="$PATH" HOME="$HOME" USER="$USER" JAVA_HOME="$JAVA_HOME" \
+    local attempt=0
+    while ! env -i PATH="$PATH" HOME="$HOME" USER="$USER" JAVA_HOME="$JAVA_HOME" \
         RUNNER_TEMP="$runner_temp" ANDROID_HOME="$ANDROID_HOME" ANDROID_SDK_ROOT="$ANDROID_SDK_ROOT" \
         GRADLE_USER_HOME="$GRADLE_USER_HOME" RUSTUP_TOOLCHAIN="$RUSTUP_TOOLCHAIN" CI=true \
-        "$@" >"$work/$label.log" 2>&1; then
+        "$@" >"$work/$label.log" 2>&1; do
+        if [[ "$label" == gradle* ]] && grep -Eqi 'Could not resolve|Could not GET|Could not HEAD|timed out|was not found in any of the following sources|Temporary failure in name resolution' "$work/$label.log"; then
+            if grep -Eqi '429|too many requests' "$work/$label.log"; then
+                echo "::notice::Dependency service rate limited the runner."
+            elif grep -Eqi 'TLS|PKIX|SSLHandshake' "$work/$label.log"; then
+                echo "::notice::Dependency service TLS failure."
+            elif grep -Eqi 'status code 5[0-9]{2}' "$work/$label.log"; then
+                echo "::notice::Upstream dependency service failure."
+            elif grep -Eqi 'timed out|unreachable|UnknownHost|connection reset' "$work/$label.log"; then
+                echo "::notice::Dependency network timeout or unreachable host."
+            elif grep -Eqi 'Plugin .* was not found' "$work/$label.log"; then
+                echo "::notice::Plugin marker unavailable."
+            fi
+            if (( attempt < 2 )); then
+                attempt=$((attempt+1))
+                echo "::notice::Retrying Gradle dependency resolution ($attempt of 2)."
+                sleep $((attempt*20))
+                continue
+            fi
+        fi
         # Classify only fixed public labels; do not print any private log lines.
         if [[ "$label" == gradle* ]]; then
             if grep -Eqi 'Task .* not found in project|Cannot locate tasks' "$work/$label.log"; then
@@ -51,7 +73,7 @@ private_stage() {
         fi
         echo "::error::Private build stage failed: $label. Raw diagnostics were not exposed in this public run."
         exit 1
-    fi
+    done
 }
 private_stage rust-toolchain env -u RUSTUP_TOOLCHAIN rustup toolchain install 1.100.1 \
     --profile minimal --component rustfmt --target aarch64-linux-android --target x86_64-linux-android
