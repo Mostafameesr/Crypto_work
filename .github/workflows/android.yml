@@ -6,8 +6,15 @@ on:
     paths: ['.github/crypto-build.request']
   workflow_dispatch:
     inputs:
+      source_branch:
+        description: Private source branch
+        type: choice
+        options:
+          - main
+          - feature/crypto-receiver
+        default: main
       source_sha:
-        description: Optional exact SHA; leave blank to pin the private feature branch tip
+        description: Optional exact SHA of the selected private branch tip
         required: false
         type: string
 
@@ -39,6 +46,7 @@ jobs:
       - name: Fetch the explicitly selected private source
         env:
           SOURCE_REPO: ${{ vars.CRYPTO_SOURCE_REPO }}
+          SOURCE_BRANCH: ${{ inputs.source_branch || 'main' }}
           REQUESTED_SOURCE: ${{ inputs.source_sha }}
           SOURCE_TOKEN: ${{ secrets.CRYPTO_READ_TOKEN }}
         run: SOURCE_SHA="$REQUESTED_SOURCE" bash scripts/fetch-private.sh "$RUNNER_TEMP/crypto-private" "$RUNNER_TEMP/crypto-pinned-sha"
