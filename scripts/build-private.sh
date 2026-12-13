@@ -90,6 +90,14 @@ checks = [
 for name, pattern in checks:
     if re.search(pattern, s):
         print("::notice::Emulator diagnostic: " + name)
+for kind in ("NullPointerException", "IllegalStateException", "IllegalArgumentException", "ClassCastException",
+             "UnsupportedOperationException", "OutOfMemoryError", "BadTokenException", "InflateException",
+             "SecurityException", "UnsatisfiedLinkError", "NoSuchMethodError", "StackOverflowError",
+             "CalledFromWrongThreadException", "Resources$NotFoundException", "VerifyError", "AssertionError"):
+    if kind in s:
+        print("::notice::Exception category: " + kind)
+for module, number in set(re.findall(r'[(](OwnerApprovalActivity|SharingUi|ReceiverActivity|ControlledAndroid|ControlledEngine|ControlledSecrets|MainActivity)[.](?:java|kt):([0-9]{1,4})[)]', s)):
+    print("::notice::Component %d line %d" % (["OwnerApprovalActivity","SharingUi","ReceiverActivity","ControlledAndroid","ControlledEngine","ControlledSecrets","MainActivity"].index(module)+1,int(number)))
 for match in re.finditer(r'android-appearance-smoke[.]py", line ([0-9]{1,4}), in <module>', s):
     print("::notice::Appearance test step " + str(int(match[1])))
 for match in set(re.findall(r'at [a-zA-Z0-9_.$]+Test[.][^ (]+[(][A-Za-z0-9]+Test[.](?:java|kt):([0-9]{1,4})[)]', s)):
